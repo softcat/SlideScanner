@@ -113,7 +113,7 @@ void setup() {
   
   // Control Task
   control_evt_queue = xQueueCreate(10, sizeof(control_evt_t));
-  xTaskCreate(control_task, "control_task", 2048, NULL, 10, NULL);   
+  xTaskCreate(control_task, "control_task", 4096, NULL, 10, NULL);   
 
   // WiFi Router
   wifimanager.begin();

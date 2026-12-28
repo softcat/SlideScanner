@@ -14,21 +14,22 @@ extern Webmanager webmanager;
 extern QueueHandle_t control_evt_queue;
 extern QueueHandle_t cable_release_evt_queue;
 
-portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+// Only the ...FromISR() functions are allowed in an interrupt
+static void ARDUINO_ISR_ATTR send_event_from_isr(control_evt_t evt) {
+  BaseType_t task_woken = pdFALSE;
 
-void ARDUINO_ISR_ATTR delay_timer_callback() {
-  portENTER_CRITICAL(&mux);
-  control_evt_t evt = CONTROL_EVT_TIMER_DELAY;
-  xQueueSend(control_evt_queue, (void *) &evt, 10);
-  portEXIT_CRITICAL(&mux);
+  xQueueSendFromISR(control_evt_queue, (void *) &evt, &task_woken);
+  if (task_woken) {
+    portYIELD_FROM_ISR();
+  }
 }
 
-void ARDUINO_ISR_ATTR pulse_timer_callback()
-{
-  portENTER_CRITICAL(&mux);
-  control_evt_t evt = CONTROL_EVT_TIMER_PULSE;
-  xQueueSend(control_evt_queue, (void *) &evt, 10);
-  portEXIT_CRITICAL(&mux);
+void ARDUINO_ISR_ATTR delay_timer_callback() {
+  send_event_from_isr(CONTROL_EVT_TIMER_DELAY);
+}
+
+void ARDUINO_ISR_ATTR pulse_timer_callback() {
+  send_event_from_isr(CONTROL_EVT_TIMER_PULSE);
 }
 
 void Control::begin(gpio_num_t last, gpio_num_t next) {
@@ -220,6 +221,10 @@ void Control::state_next(control_evt_t argEvt) {
       break;
 
     case CONTROL_EVT_TIMER_DELAY:
+      // End the pulse in any case. If it is longer than the slide change time the
+      // relay would stay on and the projector would not get another pulse.
+      stop_pulse_timer();
+      gpio_set_level(pin_next, 0);
       autoScan ? state_scan_entry() : state_idle_entry();
       break;
 
@@ -308,11 +313,13 @@ void Control::state_scan_entry(void) {
 
   if (settings.get_ir_active()) {
     Serial.println("IR send");
-    ir_release.send(settings.get_ir_seq());
+    uint8_t code = settings.get_ir_selected_code();
+    ir_release.send(settings.get_ir_seq(), settings.get_ir_divider(code), settings.get_ir_freq(code));
   }
   
   if (settings.get_cable_active()) {
     Serial.println("CABLE send");
+    settings.set_cable_release();       // The selection may have changed
     cable_release_evt_t evt = CABLE_RELEASE_EVT_START;
     xQueueSend(cable_release_evt_queue, (void *) &evt, 10);
   }
@@ -381,6 +388,7 @@ void Control::sm(control_evt_t argEvt)
 
 // TIMER delay
 void Control::start_delay_timer(uint32_t delay_ms) {
+  delay_ms = max(delay_ms, (uint32_t) CONTROL_TIMER_MIN_MS);
   Serial.printf("Starting delay_timer delay=%u\n\r", delay_ms * 1000);
   timerRestart(delay_timer);
   timerStart(delay_timer);
@@ -395,6 +403,7 @@ void Control::stop_delay_timer() {
 
 // TIMER pulse
 void Control::start_pulse_timer(uint32_t delay_ms) {
+  delay_ms = max(delay_ms, (uint32_t) CONTROL_TIMER_MIN_MS);
   Serial.printf("Starting pulse_timer delay=%u\n\r", delay_ms * 1000);
   timerRestart(pulse_timer);
   timerStart(pulse_timer);

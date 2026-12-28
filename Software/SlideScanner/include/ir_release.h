@@ -27,10 +27,15 @@ class IrRelease {
   public:
     void begin(gpio_num_t pin, rmt_channel_t channel, uint8_t divider, uint32_t freq);
     const ir_release_seq_t * getCode(ir_release_codes_t code);
-    void send(rmt_item32_t *item);
+    void send(rmt_item32_t *item, uint8_t divider, uint32_t freq);
     
   private:
+    void configure(uint8_t divider, uint32_t freq);
+
+    gpio_num_t pin;
     rmt_channel_t channel;
+    uint8_t current_divider = 0;
+    uint32_t current_freq = 0;
   
 };
 

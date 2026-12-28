@@ -4,6 +4,8 @@
 #define ESP_TIMER_NO_AS_DELAY_TIMER      0       // Use Timer0 as delay timer
 #define ESP_TIMER_NO_AS_PULSE_TIMER      1       // Use Timer0 as delay timer
 
+#define CONTROL_TIMER_MIN_MS             10      // Shortest time, also used if a setting is 0
+
 // STATES
 typedef enum {
   CONTROL_STATE_IDLE = 0,

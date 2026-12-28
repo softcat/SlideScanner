@@ -213,15 +213,23 @@ static const ir_release_seq_t code_empty = {
 };
 
 
-void IrRelease::begin(gpio_num_t pin, rmt_channel_t ir_channel, uint8_t divider, uint32_t freq) {
+void IrRelease::begin(gpio_num_t ir_pin, rmt_channel_t ir_channel, uint8_t divider, uint32_t freq) {
+  pin = ir_pin;
   channel = ir_channel;
+  configure(divider, freq);
+  ESP_ERROR_CHECK(rmt_driver_install(channel, 0, 0));
+}
+
+// Sets clock divider and carrier frequency, they are different for each camera
+void IrRelease::configure(uint8_t divider, uint32_t freq) {
   rmt_config_t rmt = RMT_DEFAULT_CONFIG_TX(pin, channel);
   rmt.tx_config.carrier_en = true;
   rmt.tx_config.carrier_duty_percent = 50;
   rmt.tx_config.carrier_freq_hz = freq;
   rmt.clk_div = divider;     
   ESP_ERROR_CHECK(rmt_config(&rmt));
-  ESP_ERROR_CHECK(rmt_driver_install(rmt.channel, 0, 0));
+  current_divider = divider;
+  current_freq = freq;
 }
 
 const ir_release_seq_t * IrRelease::getCode(ir_release_codes_t code) {
@@ -237,6 +245,11 @@ const ir_release_seq_t * IrRelease::getCode(ir_release_codes_t code) {
   }
 }
 
-void IrRelease::send(rmt_item32_t *item) {
+void IrRelease::send(rmt_item32_t *item, uint8_t divider, uint32_t freq) {
+  // The camera may have been changed in the settings since the last release
+  if ((divider != current_divider) || (freq != current_freq)) {
+    rmt_wait_tx_done(channel, pdMS_TO_TICKS(1000));
+    configure(divider, freq);
+  }
   rmt_write_items(channel, item, IR_RELEASE_SEQ_SIZE, false);
 }
