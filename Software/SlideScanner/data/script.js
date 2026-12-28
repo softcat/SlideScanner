@@ -300,7 +300,8 @@ function checkForm() {
     return "Please enter a password for the access point.";
   }
   if (passwordState.ap !== "0" && passwordField("ap") !== "" && document.getElementById("ap-current").value === "") {
-    return "Please enter the current access point password to change it.";
+    return "Please enter the current access point password to change it." +
+           (passwordState.ap === "2" ? " It is still the default password: filmolino" : "");
   }
   if (values["sta-enable"] && values["sta-ssid"] === "") {
     return "Station mode needs a SSID.";
@@ -461,9 +462,22 @@ function parseWiFiConfig(payload) {
   document.getElementById("ap-enable").checked = data[5] !== "0";
   document.getElementById("sta-enable").checked = data[6] !== "0";
   document.getElementById("ap-current").value = "";
-  document.getElementById("ap-default-hint").style.display = data[2] === "2" ? "" : "none";
+  showDefaultPassword(data[2] === "2");
   showPasswordState("ap", data[2]);
   showPasswordState("sta", data[4]);
+}
+
+function showDefaultPassword(active) {
+  document.getElementById("default-password-warning").style.display = active ? "" : "none";
+  document.getElementById("ap-default-hint").style.display = active ? "" : "none";
+  document.getElementById("ap-current").placeholder = active ? "Default password: filmolino" : "";
+}
+
+// Opens the access point settings from the warning on the main page
+function showAccessPoint(event) {
+  switchMenu(event);
+  document.getElementById("ap-section").open = true;
+  document.getElementById("ap-pwd").focus();
 }
 
 // The scanner only sends if there is a password, not the password itself
