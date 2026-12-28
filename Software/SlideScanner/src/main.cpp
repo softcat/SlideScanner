@@ -134,4 +134,5 @@ void loop() {
 
   // WiFiManager
   wifimanager.loop();
+  wifimanager.check_connection();
 }
