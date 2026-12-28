@@ -17,7 +17,9 @@ void WiFiManager::begin()
   WiFi.setHostname(CONFIG_SCANNER_NAME);
 
   if (wset.sta) {
-    WiFi.mode(WIFI_MODE_APSTA);
+    // Station only: APSTA would also start an access point with the last stored
+    // settings, even if its password was changed in the meantime
+    WiFi.mode(WIFI_MODE_STA);
     if (!start_STA()) {
       start_AP();     // if not connected to an AP start own AP
     }
@@ -26,6 +28,60 @@ void WiFiManager::begin()
   {
     WiFi.mode(WIFI_MODE_AP);
     start_AP();
+  }
+}
+
+// Connects to the network again if it was not available at startup or got lost.
+// Meanwhile the scanner can be reached with its own access point.
+void WiFiManager::check_connection()
+{
+  uint32_t now = millis();
+
+  if (scan_active && (WiFi.scanComplete() == WIFI_SCAN_FAILED)) {
+    scan_active = false;
+  }
+
+  if (!wset.sta) {
+    return;
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    last_connected = now;
+    if (wifi_mode != WIFIMANAGER_MODE_STA) {
+      Serial.println("WiFi connected, stopping own AP");
+      retry_active = false;
+      WiFi.mode(WIFI_MODE_STA);
+      wifi_mode = WIFIMANAGER_MODE_STA;
+    }
+    return;
+  }
+
+  if (wifi_mode == WIFIMANAGER_MODE_STA) {
+    // The WiFi library already tries to reconnect
+    if (now - last_connected > WIFI_MANAGER_STA_LOST_TIMEOUT_MS) {
+      Serial.println("WiFi connection lost");
+      WiFi.disconnect();
+      start_AP();
+      last_retry = now;
+    }
+    return;
+  }
+
+  // An attempt changes the channel and disturbs the own AP, therefore only try
+  // while nobody uses it
+  bool ap_used = (WiFi.softAPgetStationNum() > 0);
+
+  if (retry_active) {
+    if (ap_used || (now - last_retry > WIFI_MANAGER_STA_RETRY_TIMEOUT_MS)) {
+      WiFi.disconnect();
+      retry_active = false;
+      last_retry = now;
+    }
+  } else if (!ap_used && !scan_active && (now - last_retry > WIFI_MANAGER_STA_RETRY_INTERVAL_MS)) {
+    Serial.println("Trying to connect to WiFi again");
+    WiFi.begin(wset.sta_ssid.c_str(), wset.sta_password.c_str());
+    retry_active = true;
+    last_retry = now;
   }
 }
 
@@ -93,9 +149,12 @@ bool WiFiManager::start_STA()
   while (WiFi.status() != WL_CONNECTED) {
     if ((millis() - startTime) > WIFI_MANAGER_STA_CONNECTION_TIMEOUT_MS) {
       WiFi.disconnect();      // Connection to AP failed => start in AP mode
+      last_retry = millis();
       return false;
     }
+    delay(10);
   }
+  last_connected = millis();
   wifi_mode = WIFIMANAGER_MODE_STA;
   return true;
 }
@@ -103,7 +162,11 @@ bool WiFiManager::start_STA()
 void WiFiManager::scan_networks()
 {
   Serial.println("Disconnecting...");
-  //WiFi.disconnect();
+  if (retry_active) {         // No scan is possible while connecting
+    WiFi.disconnect();
+    retry_active = false;
+    last_retry = millis();
+  }
   delay(100);
   Serial.println("Start WiFi scan...");
   WiFi.scanNetworks(true, false, true);    // Start async network scan
