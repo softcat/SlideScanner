@@ -9,6 +9,40 @@
 extern IrRelease ir_release;
 extern CableRelease cable_release;
 
+String csv_encode(const String &text) {
+  String encoded = text;
+
+  encoded.replace("%", "%25");    // must be the first
+  encoded.replace(",", "%2C");
+  return encoded;
+}
+
+static String csv_decode(const char *field) {
+  String text = field;
+
+  text.replace("%2C", ",");
+  text.replace("%25", "%");       // must be the last
+  return text;
+}
+
+// Splits the CSV string in place. Unlike strtok() empty fields are kept.
+// Returns the number of fields found.
+static uint8_t csv_split(char *csv, char *fields[], uint8_t max_fields) {
+  uint8_t count = 0;
+  char *field;
+
+  while ((count < max_fields) && ((field = strsep(&csv, ",")) != NULL)) {
+    fields[count++] = field;
+  }
+  return count;
+}
+
+// An empty field keeps the current value
+static uint32_t csv_number(const char *field, uint32_t current) {
+  return (*field == '\0') ? current : strtoul(field, NULL, 10);
+}
+
+
 Config::Config(String filename) {
   this->filename = filename;
 }
@@ -231,30 +265,43 @@ void Config::set_cable_release() {
 
 void Config::get_csv_cfg_wifi(char *csv) {
   sprintf(csv, "WiFiCfg,%s,%s,%s,%s,%d,%d", 
-          settings.wifi.ap_ssid.c_str(), 
-          settings.wifi.ap_password.c_str(),
-          settings.wifi.sta_ssid.c_str(), 
-          settings.wifi.sta_password.c_str(),
+          csv_encode(settings.wifi.ap_ssid).c_str(), 
+          csv_encode(settings.wifi.ap_password).c_str(),
+          csv_encode(settings.wifi.sta_ssid).c_str(), 
+          csv_encode(settings.wifi.sta_password).c_str(),
           settings.wifi.ap,
           settings.wifi.sta);
 }
 
 void Config::set_csv_cfg_wifi(char *csv) {
-  char *data;
+  char *fields[7];            // fields[0] = CMD not used here
 
-  data = strtok(csv, ",");    // CMD not used here
-  data = strtok(NULL, ",");
-  settings.wifi.ap_ssid = data;
-  data = strtok(NULL, ",");
-  settings.wifi.ap_password = data;
-  data = strtok(NULL, ",");
-  settings.wifi.sta_ssid = data;
-  data = strtok(NULL, ",");
-  settings.wifi.sta_password = data; 
-  data = strtok(NULL, ",");
-  settings.wifi.ap = (strcmp(data, "1") == 0) ? true : false;
-  data = strtok(NULL, ",");
-  settings.wifi.sta = (strcmp(data, "1") == 0) ? true : false;
+  if (csv_split(csv, fields, 7) < 7) {
+    Serial.println("setWiFiCfg: incomplete data ignored");
+    return;
+  }
+
+  String ap_ssid = csv_decode(fields[1]);
+  String ap_password = csv_decode(fields[2]);
+
+  // The access point does not start without SSID or with a password of 1...7
+  // characters, keep the current value in this case
+  if (ap_ssid.length() > 0) {
+    settings.wifi.ap_ssid = ap_ssid;
+  }
+  if ((ap_password.length() == 0) || (ap_password.length() >= 8)) {
+    settings.wifi.ap_password = ap_password;
+  }
+  settings.wifi.ap = (strcmp(fields[5], "1") == 0);
+  settings.wifi.sta = (strcmp(fields[6], "1") == 0);
+
+  // Station mode needs a SSID, without one keep the current network. The
+  // network can be cleared if station mode is disabled.
+  String sta_ssid = csv_decode(fields[3]);
+  if ((sta_ssid.length() > 0) || !settings.wifi.sta) {
+    settings.wifi.sta_ssid = sta_ssid;
+    settings.wifi.sta_password = csv_decode(fields[4]);
+  }
 
   Serial.printf("ap_ssid = %s\n\r", settings.wifi.ap_ssid.c_str());
   Serial.printf("ap_password = %s\n\r", settings.wifi.ap_password.c_str());
@@ -277,25 +324,22 @@ void Config::get_csv_cfg_scanner(char *csv) {
 }
 
 void Config::set_csv_cfg_scanner(char *csv) {
-  char *data;
+  char *fields[9];            // fields[0] = CMD not used here
+  config_control_t &control = settings.control;
 
-  data = strtok(csv, ",");    // CMD not used here
-  data = strtok(NULL, ",");
-  settings.control.delay_slide_change = strtoul(data, NULL, 10);
-  data = strtok(NULL, ",");
-  settings.control.time_slide_change_pulse = strtoul(data, NULL, 10);
-  data = strtok(NULL, ",");
-  settings.control.delay_slide_scan = strtoul(data, NULL, 10);
-  data = strtok(NULL, ",");
-  settings.control.slides_to_scan = strtoul(data, NULL, 10);
-  data = strtok(NULL, ",");
-  settings.control.ir = (strcmp(data, "1") == 0) ? true : false;
-  data = strtok(NULL, ",");
-  settings.control.ir_selected_code = strtoul(data, NULL, 10);
-  data = strtok(NULL, ",");
-  settings.control.cable = (strcmp(data, "1") == 0) ? true : false;
-  data = strtok(NULL, ",");
-  settings.control.cable_selected_code = strtoul(data, NULL, 10);
+  if (csv_split(csv, fields, 9) < 9) {
+    Serial.println("setScanCfg: incomplete data ignored");
+    return;
+  }
+
+  control.delay_slide_change = csv_number(fields[1], control.delay_slide_change);
+  control.time_slide_change_pulse = csv_number(fields[2], control.time_slide_change_pulse);
+  control.delay_slide_scan = csv_number(fields[3], control.delay_slide_scan);
+  control.slides_to_scan = csv_number(fields[4], control.slides_to_scan);
+  control.ir = (strcmp(fields[5], "1") == 0);
+  control.ir_selected_code = csv_number(fields[6], control.ir_selected_code);
+  control.cable = (strcmp(fields[7], "1") == 0);
+  control.cable_selected_code = csv_number(fields[8], control.cable_selected_code);
 
   Serial.printf("delay_slide_change = %u\n\r", settings.control.delay_slide_change);
   Serial.printf("time_slide_change_pulse = %u\n\r", settings.control.time_slide_change_pulse);

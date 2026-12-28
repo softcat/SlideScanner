@@ -80,6 +80,9 @@ typedef struct {
 
 
 
+// Encodes ',' and '%' as %2C and %25, so that text can be used as a CSV field
+String csv_encode(const String &text);
+
 class Config {
   public:
     // Constructor

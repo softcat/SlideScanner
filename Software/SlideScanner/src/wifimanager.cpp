@@ -114,7 +114,7 @@ void WiFiManager::loop() {
     int16_t nets = WiFi.scanComplete();
     if (nets >= 0) {
       Serial.println("scanNetworks OK");
-      ap_entry = (char *) calloc(64, 1);
+      ap_entry = (char *) calloc(128, 1);    // SSID can be up to 96 characters when encoded
       buf = (char *) calloc(WEBMANAGER_WS_BUFFER_SIZE, 1);
       scan_active = false;
 
@@ -137,7 +137,7 @@ void WiFiManager::loop() {
           continue;
         }
         Serial.printf("AP ssid:%s  |  rssi:%d\n\r", WiFi.SSID(n).c_str(), WiFi.RSSI(n));
-        sprintf(ap_entry, ",%s,%d", WiFi.SSID(n).c_str(), WiFi.RSSI(n));
+        sprintf(ap_entry, ",%s,%d", csv_encode(WiFi.SSID(n)).c_str(), WiFi.RSSI(n));
         strcat((char *) buf, ap_entry);   
       }
       webmanager.ws_async_send(buf);
