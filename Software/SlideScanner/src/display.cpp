@@ -75,6 +75,10 @@ void Display::update_header(void) {
   }
 }
 
+static bool default_password_active() {
+  return settings.get_wifi().ap_password == CONFIG_SCANNER_AP_PASSWORD;
+}
+
 void Display::update_main_scan(uint8_t current_slide, uint8_t slides_to_scan) {
   String str = String(current_slide) + "/" + String(slides_to_scan);
 
@@ -83,6 +87,10 @@ void Display::update_main_scan(uint8_t current_slide, uint8_t slides_to_scan) {
   sprMain.setTextDatum(MC_DATUM);  
   sprMain.setFreeFont(&FreeMono24pt7b);
   sprMain.drawString(str, 160, 80);
+  if (default_password_active()) {
+    sprMain.setTextColor(YELLOW);
+    sprMain.drawString("Default WiFi password! Please change it.", 160, 145, 2);
+  }
   sprMain.pushSprite(0, 40);
 }
 
@@ -142,7 +150,12 @@ void Display::update_main_config() {
       sprMain.drawString(str, 0, posY, 2);
       posY += LCD_MENU_LINE_SPACING;
       str = "Password : " + settings.get_wifi().ap_password;
+      if (default_password_active()) {
+        sprMain.setTextColor(YELLOW);
+        str += "  (default, please change it)";
+      }
       sprMain.drawString(str, 0, posY, 2);
+      sprMain.setTextColor(WHITE);
       posY += LCD_MENU_LINE_SPACING;
       break;
 
@@ -150,6 +163,12 @@ void Display::update_main_config() {
       str = "WiFi : Station";
       sprMain.drawString(str, 0, posY, 2);
       posY += LCD_MENU_LINE_SPACING;  
+      if (default_password_active()) {
+        sprMain.setTextColor(YELLOW);
+        sprMain.drawString("Access point password : default, please change it", 0, posY, 2);
+        sprMain.setTextColor(WHITE);
+        posY += LCD_MENU_LINE_SPACING;
+      }
       break;
 
     case WIFIMANAGER_MODE_NONE:

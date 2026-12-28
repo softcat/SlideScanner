@@ -20,6 +20,37 @@ static char *buf;
 AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
  
+// Names of the scanner in the local network
+static bool is_scanner_name(String host) {
+  static const char *domains[] = { "", ".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".fritz.box" };
+  IPAddress ip;
+
+  host.toLowerCase();
+  int port = host.indexOf(':');
+  if (port >= 0) {
+    host = host.substring(0, port);
+  }
+  if (ip.fromString(host)) {
+    return true;
+  }
+  for (const char *domain : domains) {
+    if (host == String(CONFIG_SCANNER_NAME) + domain) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Browsers allow every web page to open a websocket to the scanner and send the
+// origin of the page. Only accept the page of the scanner itself.
+static bool is_own_page(AsyncWebServerRequest *request) {
+  if (!request->hasHeader("Origin")) {
+    return true;                // Not a browser
+  }
+  String origin = request->getHeader("Origin")->value();
+  return is_scanner_name(request->host()) && origin.equalsIgnoreCase("http://" + request->host());
+}
+
 void Webmanager::begin() {
   // mDNS
   if(!MDNS.begin(CONFIG_SCANNER_NAME)) {
@@ -53,10 +84,16 @@ void Webmanager::begin() {
 
   // Init websocket
   ws.onEvent(std::bind(&Webmanager::onWsEvent, this, _1, _2, _3, _4, _5, _6));
+  ws.setFilter(is_own_page);
   server.addHandler(&ws);
 
   // Over the Air Updates (OTA)
-  AsyncElegantOTA.begin(&server);
+  // Login with the scanner name and the access point password. Without password
+  // there are no updates over WiFi.
+  String password = settings.get_wifi().ap_password;
+  if (password.length() > 0) {
+    AsyncElegantOTA.begin(&server, CONFIG_SCANNER_NAME, password.c_str());
+  }
 
   // Start server
   server.begin();
@@ -86,7 +123,8 @@ void Webmanager::onWsEvent(AsyncWebSocket * server, AsyncWebSocketClient * clien
         Serial.printf("ws[%s][%u] %s-message[%llu]: ", server->url(), client->id(), (info->opcode == WS_TEXT)?"text":"binary", info->len);
         if(info->opcode == WS_TEXT){
           data[len] = 0;
-          Serial.printf("%s\n", (char*)data);
+          // Only print the command, the data may contain passwords
+          Serial.printf("%.*s\n", (int) strcspn((char*)data, ","), (char*)data);
           if (strcmp((char*)data,"btnStartStop") == 0) {
             Serial.println("[WS] btnStartStop");
             // The new state is sent to all clients by the control task
@@ -135,8 +173,7 @@ void Webmanager::onWsEvent(AsyncWebSocket * server, AsyncWebSocketClient * clien
           }
           else if (strncmp((char*)data,"setWiFiCfg", 10) == 0) {
             Serial.println("[WS] setWiFiCfg");
-            settings.set_csv_cfg_wifi((char *) data);
-            sprintf(buf, WEBMANAGER_WS_OK);               // Websocket Answer
+            sprintf(buf, settings.set_csv_cfg_wifi((char *) data) ? WEBMANAGER_WS_OK : "ERROR,WiFi");               // Websocket Answer
           }
           else if (strcmp((char*)data,"getScanCfg") == 0) {
             Serial.println("[WS] getScanCfg");
