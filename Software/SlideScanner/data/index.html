@@ -16,6 +16,10 @@
       .auto-scan-bg-color { background-color: darkgreen; }
       .btn-alert-bg-color { background-color: darkred; }
       .control-icon { padding: 15%; }
+      #status { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding: 12px; text-align: center; color: #fff; background-color: #444; }
+      #status:empty { display: none; }
+      #status.ok { background-color: darkgreen; }
+      #status.error { background-color: darkred; }
       #slides-counter { text-align: center; font-size: 4em; }
     </style>
   </head>
@@ -179,6 +183,7 @@
   <footer class="container footer">
       <p style="text-align:center;font-size:x-small"><a href="https://filmolino.com">filmolino SlideScanner 2022</a></p>
   </footer>
+  <p id="status" role="status"></p>
   </body>
 </html>
 

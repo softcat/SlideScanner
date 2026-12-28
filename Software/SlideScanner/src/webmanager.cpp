@@ -77,7 +77,9 @@ void Webmanager::onWsEvent(AsyncWebSocket * server, AsyncWebSocketClient * clien
 
     case WS_EVT_DISCONNECT:
       Serial.printf("WebSocket client #%u disconnected\n", client->id());
-      ws_connected = false;
+      if (client->id() == ws_client_id) {   // Ignore old connections after a reconnect
+        ws_connected = false;
+      }
       break;
 
     case WS_EVT_DATA:
@@ -171,8 +173,7 @@ void Webmanager::onWsEvent(AsyncWebSocket * server, AsyncWebSocketClient * clien
           }
           else if (strcmp((char*)data,"saveConfig") == 0) {
             Serial.println("[WS] saveConfig");            
-            settings.write();
-            sprintf(buf, WEBMANAGER_WS_OK);               // Websocket Answer
+            sprintf(buf, settings.write() ? WEBMANAGER_WS_OK : WEBMANAGER_WS_ERROR);               // Websocket Answer
           }
           else {
             sprintf(buf, WEBMANAGER_WS_ERROR);               // Websocket Answer
