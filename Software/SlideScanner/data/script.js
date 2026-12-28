@@ -116,14 +116,15 @@ function socketMessage(event) {
   switch (id) {
     case "WiFiCfg":
       console.log("SOCKET Event: WiFiCfg");
-      parseWiFiConfig(event.data);
+      // Keep the entries if they were rejected, so that they can be corrected
+      if (!pendingSave || !pendingSave.wifiFailed) { parseWiFiConfig(event.data); }
       break;
 
     case "ScannerCfg":
       console.log("SOCKET Event: ScannerCfg");
       parseScannerConfig(event.data);
+      storeLoadedValues(pendingSave && pendingSave.wifiFailed);
       checkSaved();
-      loadedValues = formValues();
       configLoaded = true;
       updateSlidesCounter();
       break;
@@ -252,6 +253,16 @@ function formValues() {
   return values;
 }
 
+// The form now contains the values of the scanner, except for rejected WiFi settings
+function storeLoadedValues(wifiRejected) {
+  let values = formValues();
+
+  if (wifiRejected) {
+    Object.keys(values).filter((id) => /^(ap|sta)-/.test(id)).forEach((id) => values[id] = loadedValues[id]);
+  }
+  loadedValues = values;
+}
+
 function sameValues(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -339,7 +350,7 @@ function checkSaved() {
   if (pendingSave.failed) {
     finishSave("The scanner could not save the settings.", "error");
   } else if (pendingSave.wifiFailed) {
-    finishSave("The WiFi settings were NOT changed. Is the current access point password correct?", "error");
+    finishSave("The WiFi settings were NOT changed. The current access point password is wrong, please correct it and save again.", "error");
   } else if (!sameValues(pendingSave.values, formValues())) {
     finishSave("Saved, but the scanner did not accept all values. Please check the settings.", "error");
   } else {
