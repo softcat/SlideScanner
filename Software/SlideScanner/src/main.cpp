@@ -130,6 +130,7 @@ void loop() {
   if (currentMillis - lastBtnMillis > BTN_PERIOD) {
     lastBtnMillis = millis();
     display.buttons();
+    display.update_address();
   }
 
   // WiFiManager

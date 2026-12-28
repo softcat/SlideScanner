@@ -42,6 +42,7 @@ class Display {
     void begin();
     void update_header();
     void update_main_scan(uint8_t current_slide, uint8_t slides_to_scan);
+    void update_address();
     void update_footer_scan(display_header_active_t active);
     void update_main_config();
     void update_footer_config();
@@ -54,6 +55,8 @@ class Display {
     void buttonC(display_btn_t btn);
 
     display_menu_t menu = DISPLAY_MENU_SCAN;
+    uint8_t last_current_slide = 0;
+    String shown_ip = "";
     TFT_eSprite sprHeader = TFT_eSprite(&M5.Lcd);
     TFT_eSprite sprMain = TFT_eSprite(&M5.Lcd);
     TFT_eSprite sprFooter = TFT_eSprite(&M5.Lcd);

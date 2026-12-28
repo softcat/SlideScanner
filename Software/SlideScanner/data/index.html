@@ -20,8 +20,8 @@
       #status:empty { display: none; }
       #status.ok { background-color: darkgreen; }
       #status.error { background-color: darkred; }
-      #default-password-warning { padding: 12px; text-align: center; color: #000; background-color: #ffc107; }
-      #default-password-warning a { color: #000; text-decoration: underline; }
+      .warning { padding: 12px; text-align: center; color: #000; background-color: #ffc107; }
+      .warning a { color: #000; text-decoration: underline; }
       #slides-counter { text-align: center; font-size: 4em; }
     </style>
   </head>
@@ -54,9 +54,13 @@
     </header>
     <main class="container main">
       <div id="control">
-        <p id="default-password-warning" style="display:none">
-          The scanner still uses the default access point password.
-          <a href="#" onclick="showAccessPoint(event)">Change it now</a>
+        <p id="default-password-warning" class="warning" style="display:none">
+          The scanner is not set up yet, it still uses the default password.
+          <a href="#" onclick="openSetup(event)">Set it up now</a>
+        </p>
+        <p id="wifi-failed-warning" class="warning" style="display:none">
+          The scanner could not connect to <b id="wifi-failed-ssid"></b>. It is not in range or its password is wrong.
+          <a href="#" onclick="openSetup(event)">Set up WiFi</a>
         </p>
         <p id="slides-counter" onclick="clickSlides()">x/y</p>
         <div class="grid centerdiv">
@@ -102,6 +106,47 @@
             </footer>
         </article>
         </dialog>
+      </div>
+      <div id="setup" style="display:none;">
+        <article>
+          <form id="setup-form" onsubmit="saveSetup(event)">
+            <label for="setup-network">
+              Which WiFi should the scanner use?
+              <select id="setup-network" onchange="setupNetworkChanged()"></select>
+            </label>
+            <p><a href="#" onclick="event.preventDefault(); btnFindNetworks()">Search again</a></p>
+            <label for="setup-ssid" id="setup-ssid-row">
+              Name of the WiFi
+              <input type="text" id="setup-ssid" maxlength="32" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+            </label>
+            <label for="setup-pwd" id="setup-pwd-row">
+              Password of this WiFi
+              <input type="text" id="setup-pwd" maxlength="64" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+            </label>
+            <label for="setup-ap-pwd" id="setup-ap-pwd-row">
+              Choose a new password for the scanner
+              <input type="text" id="setup-ap-pwd" maxlength="63" placeholder="At least 8 characters" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+              <small>Please note it down. You need it for firmware updates and for the scanner's own WiFi.</small>
+            </label>
+            <button type="submit">Save and restart</button>
+          </form>
+          <div id="setup-done" style="display:none">
+            <h4>Saved, the scanner restarts</h4>
+            <div id="setup-done-station">
+              <ol>
+                <li>Connect this device to the WiFi <b id="setup-done-ssid"></b>.</li>
+                <li>Open the address shown on the display of the scanner. On many devices <a href="http://filmolino.local">http://filmolino.local</a> works as well.</li>
+              </ol>
+              <p>If the display shows the WiFi <b class="setup-done-ap"></b> instead, the scanner could not connect. Join this WiFi with the scanner password and open <a href="http://192.168.4.1">http://192.168.4.1</a> to try again.</p>
+            </div>
+            <div id="setup-done-ap">
+              <ol>
+                <li>Connect this device to the WiFi <b class="setup-done-ap"></b> with the scanner password.</li>
+                <li>Open <a href="http://192.168.4.1">http://192.168.4.1</a></li>
+              </ol>
+            </div>
+          </div>
+        </article>
       </div>
       <div id="config" style="display:none;">
         <article>
