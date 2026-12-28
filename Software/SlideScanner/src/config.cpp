@@ -292,10 +292,16 @@ void Config::set_csv_cfg_wifi(char *csv) {
   if ((ap_password.length() == 0) || (ap_password.length() >= 8)) {
     settings.wifi.ap_password = ap_password;
   }
-  settings.wifi.sta_ssid = csv_decode(fields[3]);
-  settings.wifi.sta_password = csv_decode(fields[4]);
   settings.wifi.ap = (strcmp(fields[5], "1") == 0);
   settings.wifi.sta = (strcmp(fields[6], "1") == 0);
+
+  // Station mode needs a SSID, without one keep the current network. The
+  // network can be cleared if station mode is disabled.
+  String sta_ssid = csv_decode(fields[3]);
+  if ((sta_ssid.length() > 0) || !settings.wifi.sta) {
+    settings.wifi.sta_ssid = sta_ssid;
+    settings.wifi.sta_password = csv_decode(fields[4]);
+  }
 
   Serial.printf("ap_ssid = %s\n\r", settings.wifi.ap_ssid.c_str());
   Serial.printf("ap_password = %s\n\r", settings.wifi.ap_password.c_str());
