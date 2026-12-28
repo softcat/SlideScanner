@@ -29,10 +29,14 @@ static String csv_decode(const char *field) {
 // Returns the number of fields found.
 static uint8_t csv_split(char *csv, char *fields[], uint8_t max_fields) {
   uint8_t count = 0;
-  char *field;
 
-  while ((count < max_fields) && ((field = strsep(&csv, ",")) != NULL)) {
-    fields[count++] = field;
+  // No strsep(): the version of the ESP32 does not return an empty last field
+  while ((count < max_fields) && (csv != NULL)) {
+    fields[count++] = csv;
+    csv = strchr(csv, ',');
+    if (csv != NULL) {
+      *csv++ = 0;
+    }
   }
   return count;
 }

@@ -350,7 +350,7 @@ function checkSaved() {
   if (pendingSave.failed) {
     finishSave("The scanner could not save the settings.", "error");
   } else if (pendingSave.wifiFailed) {
-    finishSave("The WiFi settings were NOT changed. The current access point password is wrong, please correct it and save again.", "error");
+    finishSave("The WiFi settings were NOT changed. If you want to change the access point password, please check the current one.", "error");
   } else if (!sameValues(pendingSave.values, formValues())) {
     finishSave("Saved, but the scanner did not accept all values. Please check the settings.", "error");
   } else {
