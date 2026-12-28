@@ -20,6 +20,9 @@ let reconnectTimer = null;
 let unansweredChecks = 0;
 let poweredOff = false;
 let configLoaded = false;       // The form contains the values of the scanner
+let loadedValues = {};          // Form values as stored in the scanner
+let pendingSlides = false;      // Waiting for the answer to setSlides
+let networkTimer = null;
 let pendingSave = null;         // Form values and timer while a save is running
 
 function connect() {
@@ -36,14 +39,17 @@ function socketOpen() {
   ws_connected = true;
   setLinkIcon("connected");
   showStatus("");
-  if (!configLoaded) {                // Do not overwrite entries after a reconnect
-    document.getElementById("cable-selected-code").options.length = 0;
-    document.getElementById("ir-selected-code").options.length = 0;
+  // Load the settings again, the scanner may have been restarted. Entries which
+  // are not saved yet are kept.
+  if (!configLoaded || !hasUnsavedChanges()) {
+    configLoaded = false;
     requestCableReleaseNames();
     requestIrReleaseNames();
     requestWiFiConfig();
     requestScannerConfig();
   }
+  send("getCurrentSlide");
+  send("getAutoScan");
 }
 
 function connectionLost() {
@@ -73,7 +79,10 @@ function checkConnection() {
     return;
   }
   unansweredChecks++;
-  if (ws_connected) { send("getCurrentSlide"); }
+  if (ws_connected) {
+    send("getCurrentSlide");
+    send("getAutoScan");
+  }
 }
 
 // Returns false if there is no connection
@@ -112,8 +121,10 @@ function socketMessage(event) {
     case "ScannerCfg":
       console.log("SOCKET Event: ScannerCfg");
       parseScannerConfig(event.data);
-      configLoaded = true;
       checkSaved();
+      loadedValues = formValues();
+      configLoaded = true;
+      updateSlidesCounter();
       break;
 
     case "getCableRelNames":
@@ -145,6 +156,14 @@ function socketMessage(event) {
     case "ERROR":
       console.log("SOCKET Event: Error");
       if (pendingSave) { pendingSave.failed = true; }
+      if (pendingSlides) {
+        pendingSlides = false;
+        showStatus("The scanner could not save the number of slides.", "error");
+      }
+      break;
+
+    case "SlidesSaved":
+      slidesSaved(event.data);
       break;
 
     case "OK":
@@ -183,9 +202,7 @@ function setPowerButton(state) {
 }
 
 function updateSlidesCounter() {
-  console.log(`Update Slides Counter`);
-  console.log(document.getElementById('max-slides').value);
-  document.getElementById("slides-counter").innerHTML = slideCurrent + " / " + document.getElementById('slides-to-scan').value;
+  document.getElementById("slides-counter").textContent = slideCurrent + " / " + (loadedValues["slides-to-scan"] || "-");
 }
 
 
@@ -202,10 +219,17 @@ function btnReset() {
 
 function btnFindNetworks() {
   if (!send("findNetworks")) { return; }
-  let elem = document.getElementById("sta-network");     // Delete all current entries
-  while (elem.options.length > 0) {
-    elem.remove(0);
-  }
+  setNetworkHint("Searching...");
+  clearTimeout(networkTimer);
+  networkTimer = setTimeout(setNetworkHint, 20000, "No answer, please search again");
+}
+
+// Deletes all networks and shows a text instead
+function setNetworkHint(text) {
+  let elem = document.getElementById("sta-network");
+
+  elem.options.length = 0;
+  elem.add(new Option(text, ""));
 }
 
 // Current values of all settings in the form
@@ -213,13 +237,54 @@ function formValues() {
   let ids = ["ap-ssid", "ap-pwd", "ap-enable", "sta-ssid", "sta-pwd", "sta-enable",
              "delay-slide-change", "time-slide-change-pulse", "delay-slide-scan", "slides-to-scan",
              "cable-selected-code", "ir-selected-code"];
+  let values = {};
 
-  return ids.map(function(id) {
+  ids.forEach(function(id) {
     let elem = document.getElementById(id);
-    if (elem.type === "checkbox") { return elem.checked; }
-    if (elem.type === "number") { return Number(elem.value); }
-    return elem.value;
-  }).join("\n");
+    if (elem.type === "checkbox") { values[id] = elem.checked; }
+    else if (elem.type === "number") { values[id] = Number(elem.value); }
+    else { values[id] = elem.value; }
+  });
+  return values;
+}
+
+function sameValues(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function hasUnsavedChanges() {
+  return configLoaded && !sameValues(formValues(), loadedValues);
+}
+
+// Returns a message if a value can not be used, otherwise an empty string
+function checkForm() {
+  let numbers = {
+    "delay-slide-change": "Slide Change Time",
+    "time-slide-change-pulse": "Slide Change Pulse Time",
+    "delay-slide-scan": "Scan Time",
+    "slides-to-scan": "Slides to scan"
+  };
+  let values = formValues();
+
+  for (let id in numbers) {
+    let elem = document.getElementById(id);
+    if (elem.value === "" || !elem.checkValidity()) {
+      return `${numbers[id]} must be a number from ${elem.min} to ${elem.max}.`;
+    }
+  }
+  if (values["time-slide-change-pulse"] >= values["delay-slide-change"]) {
+    return "Slide Change Pulse Time must be shorter than Slide Change Time.";
+  }
+  if (values["ap-ssid"] === "") {
+    return "The access point needs a SSID.";
+  }
+  if (values["ap-pwd"].length > 0 && values["ap-pwd"].length < 8) {
+    return "The access point password needs at least 8 characters.";
+  }
+  if (values["sta-enable"] && values["sta-ssid"] === "") {
+    return "Station mode needs a SSID.";
+  }
+  return "";
 }
 
 function btnSaveConfig() {
@@ -228,6 +293,12 @@ function btnSaveConfig() {
     return;
   }
   if (pendingSave) { return; }
+
+  let problem = checkForm();
+  if (problem) {
+    showStatus("Not saved. " + problem, "error");
+    return;
+  }
 
   showStatus("Saving...");
   pendingSave = {
@@ -248,7 +319,7 @@ function checkSaved() {
 
   if (pendingSave.failed) {
     finishSave("The scanner could not save the settings.", "error");
-  } else if (pendingSave.values !== formValues()) {
+  } else if (!sameValues(pendingSave.values, formValues())) {
     finishSave("Saved, but the scanner did not accept all values. Please check the settings.", "error");
   } else {
     finishSave("Saved. WiFi changes are active after a reboot.", "ok");
@@ -262,10 +333,19 @@ function finishSave(text, type) {
 }
 
 function btnRestartSystem() {
-  send("restartSystem");
+  if (!confirm(hasUnsavedChanges() ? "Reboot without saving your changes?" : "Reboot the scanner?")) { return; }
+  if (send("restartSystem")) { waitForRestart(); }
+}
+
+// The scanner restarts without closing the connection
+function waitForRestart() {
+  configLoaded = false;       // Load the settings again after the restart
+  connectionLost();
+  showStatus("The scanner restarts. If its WiFi settings have changed, connect to the new network.");
 }
 
 function btnPowerOff() {
+  if (!confirm("Switch off the scanner?")) { return; }
   if (!send("powerOff")) { return; }
   poweredOff = true;
   connectionLost();           // Do not wait, the scanner may not answer anymore
@@ -274,7 +354,8 @@ function btnPowerOff() {
 
 
 function btnDeleteConfig() {
-  send("deleteConfig");
+  if (!confirm("Reset ALL settings including WiFi to the defaults and reboot? The scanner then opens its own access point.")) { return; }
+  if (send("deleteConfig") && send("restartSystem")) { waitForRestart(); }
 }
 
 
@@ -291,10 +372,9 @@ function wifiModeChanged(chkBox) {
 
 
 function clickSlides() {
-  console.log("Slides clicked");
-  let dialog = document.getElementById("dialog-slides");
-  document.getElementById("max-slides").value = document.getElementById("slides-to-scan").value;
-  dialog.showModal();
+  if (!configLoaded) { return; }
+  document.getElementById("max-slides").value = loadedValues["slides-to-scan"];
+  document.getElementById("dialog-slides").showModal();
 }
 
 function btnSlidesCancel() {
@@ -304,22 +384,32 @@ function btnSlidesCancel() {
 }
 
 function btnSlidesSave() {
-  let val = document.getElementById('max-slides').value;
+  let elem = document.getElementById("max-slides");
+  let val = Math.round(Number(elem.value));
 
-  console.log(`updateMaxSlides to ${val}`);
-  if (val > 100) { val = 100; }
-  else if (val < 1) { val = 1; }
-  console.log("M" + val);
-  document.getElementById("slides-to-scan").value = val;
-  sendScannerConfig();
-  updateSlidesCounter();
+  val = Math.min(Math.max(val, Number(elem.min)), Number(elem.max));
+  pendingSlides = send("setSlides," + val);
   document.getElementById("dialog-slides").close();
+}
+
+// Only the number of slides was saved, other changes in the form are kept
+function slidesSaved(payload) {
+  let val = Number(readCSV(payload)[1]);
+
+  pendingSlides = false;
+  document.getElementById("slides-to-scan").value = val;
+  loadedValues["slides-to-scan"] = val;
+  updateSlidesCounter();
+  showStatus("Number of slides saved.", "ok");
 }
 
 
 function staNetworkChanged() {
   let elem = document.getElementById("sta-network");
-  document.getElementById("sta-ssid").value = elem.options[elem.selectedIndex].textContent;
+
+  if (elem.value !== "") {    // First entry is only a hint
+    document.getElementById("sta-ssid").value = elem.options[elem.selectedIndex].textContent;
+  }
 }
 
 
@@ -372,22 +462,37 @@ function parseScannerConfig(payload) {
   document.getElementById("delay-slide-scan").value = data[3];
   document.getElementById("slides-to-scan").value = data[4];
 
-  let elementIr = document.getElementById("ir-selected-code");
-  if (data[5] === "1") {
-    elementIr.selectedIndex = data[6];
-  } else {
-    elementIr.selectedIndex = 0;
-  }
-
-  let elementCable = document.getElementById("cable-selected-code");
-  if (data[7] === "1") {
-    elementCable.selectedIndex = data[8];
-  } else {
-    elementCable.selectedIndex = 0;
-  }
+  selectCode("ir-selected-code", data[5] === "1" ? data[6] : "0");
+  selectCode("cable-selected-code", data[7] === "1" ? data[8] : "0");
 
   updateSlidesCounter();
  
+}
+
+function selectCode(id, code) {
+  let elem = document.getElementById(id);
+
+  elem.value = code;
+  if (elem.selectedIndex < 0) { elem.value = "0"; }     // Not used code
+}
+
+// Returns "enabled,code"
+function codeFields(id) {
+  let code = document.getElementById(id).value;
+
+  return code === "0" ? "0,1" : "1," + code;
+}
+
+// Fills a list with the names of the release codes, "Empty" codes are not shown
+function fillCodeList(id, payload) {
+  let elem = document.getElementById(id);
+  let data = readCSV(payload);
+
+  elem.options.length = 0;
+  elem.add(new Option("OFF", "0"));
+  for (let n = 1; n < data.length; n++) {
+    if (data[n] !== "Empty") { elem.add(new Option(data[n], n)); }
+  }
 }
 
 function sendScannerConfig() {
@@ -396,23 +501,8 @@ function sendScannerConfig() {
   csv += escapeString(document.getElementById("delay-slide-scan").value) + ",";
   csv += escapeString(document.getElementById("slides-to-scan").value) + ",";
   
-  let element = document.getElementById("ir-selected-code");
-  if (element.selectedIndex === 0) {
-    csv += "0,";
-    csv += "1,";
-  } else {
-    csv += "1,";
-    csv += element.selectedIndex.toString() + ',';
-  }
-
-  element = document.getElementById("cable-selected-code");
-  if (element.selectedIndex === 0) {
-    csv += "0,";
-    csv += "1,";
-  } else {
-    csv += "1,";
-    csv += element.selectedIndex.toString();
-  }
+  csv += codeFields("ir-selected-code") + ",";
+  csv += codeFields("cable-selected-code");
   console.log(`send csv = ${csv}`);
   send("setScanCfg" + "," + csv);
 
@@ -425,25 +515,7 @@ function requestCableReleaseNames() {
 
 
 function parseCableReleaseNames(payload) {
-  let data = [];
-  let option = document.createElement("option");  
-
-
-  console.log(`payload =`);
-  console.log(payload);
-
-
-  data = readCSV(payload);
-
-  option.text = "OFF";
-  option.value = "0";
-  document.getElementById("cable-selected-code").add(option.cloneNode(true));
-
-  for (n = 1; n < 33; n++) {
-    option.innerHTML = data[n];
-    option.value = n;
-    document.getElementById("cable-selected-code").add(option.cloneNode(true));
-  }
+  fillCodeList("cable-selected-code", payload);
 }
 
 
@@ -453,23 +525,7 @@ function requestIrReleaseNames() {
 
 
 function parseIrReleaseNames(payload) {
-  let data = [];
-  let option = document.createElement("option");  
-
-  console.log(`payload =`);
-  console.log(payload);
-
-  data = readCSV(payload);
-
-  option.text = "OFF";
-  option.value = "0";
-  document.getElementById("ir-selected-code").add(option.cloneNode(true));
-
-  for (n = 1; n < 33; n++) {
-    option.innerHTML = data[n];
-    option.value = n;
-    document.getElementById("ir-selected-code").add(option.cloneNode(true));
-  }
+  fillCodeList("ir-selected-code", payload);
 }
 
 
@@ -503,23 +559,14 @@ function parseAutoScan(payload) {
 
 
 function parseNetworksFound(payload) {
-  let data = [];
   let elem = document.getElementById("sta-network");
-  let option = document.createElement("option");  
-  
-  data = readCSV(payload);
+  let data = readCSV(payload);
+  let count = Number(data[1]);
 
-  option.innerHTML = n;
-  option.value = n;
-  if (data[1]) {
-    for (let n = 0; n < data[1]; n++) {
-      option.textContent = data[2 + n * 2];
-      option.value = n;
-      elem.add(option.cloneNode(true));
-    }
-  } else {
-    option.innerHTML = "None";
-    option.value = 0;
+  clearTimeout(networkTimer);
+  setNetworkHint(count > 0 ? "Select network..." : "No networks found");
+  for (let n = 0; n < count; n++) {
+    elem.add(new Option(data[2 + n * 2], n));
   }
 }
 

@@ -181,6 +181,12 @@ uint8_t Config::get_slides_to_scan() {
   return settings.control.slides_to_scan;
 }
 
+// Changes and saves only the number of slides
+bool Config::set_slides_to_scan(uint8_t slides) {
+  settings.control.slides_to_scan = slides;
+  return write() > 0;
+}
+
 uint32_t Config::get_time_slide_change_pulse() {
   return settings.control.time_slide_change_pulse;
 }
