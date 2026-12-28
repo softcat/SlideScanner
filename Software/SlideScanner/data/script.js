@@ -48,6 +48,7 @@ function socketOpen() {
     requestWiFiConfig();
     requestScannerConfig();
   }
+  send("getCurrentSlide");
   send("getAutoScan");
 }
 
