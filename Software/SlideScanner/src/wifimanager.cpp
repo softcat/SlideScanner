@@ -37,7 +37,9 @@ void WiFiManager::check_connection()
 {
   uint32_t now = millis();
 
-  if (scan_active && (WiFi.scanComplete() == WIFI_SCAN_FAILED)) {
+  // The library already reports WIFI_SCAN_FAILED after 6 seconds, but the result
+  // may still arrive later if somebody is connected to the own AP
+  if (scan_active && (now - scan_started > WIFI_MANAGER_SCAN_TIMEOUT_MS) && (WiFi.scanComplete() < 0)) {
     scan_active = false;
   }
 
@@ -170,6 +172,7 @@ void WiFiManager::scan_networks()
   delay(100);
   Serial.println("Start WiFi scan...");
   WiFi.scanNetworks(true, false, true);    // Start async network scan
+  scan_started = millis();
   scan_active = true;
 }
 
