@@ -6,7 +6,7 @@
 #define WEBMANAGER_WS_OK                    "OK,"
 #define WEBMANAGER_WS_ERROR                 "ERROR,"
 
-#define WEBMANAGER_WS_BUFFER_SIZE           1024
+#define WEBMANAGER_WS_BUFFER_SIZE           2048
 
 class Webmanager {
   public:
