@@ -3,25 +3,104 @@ let slideCurrent = 0;
 
 // LOAD Event
 window.addEventListener("load", function(event) {
-  requestCableReleaseNames();
-  requestIrReleaseNames();
-  requestWiFiConfig();
-  requestScannerConfig();
+  connect();
+  setInterval(checkConnection, CONNECTION_CHECK_MS);
 });
 
 
 // Websocket
+const RECONNECT_DELAY_MS = 2000;
+const CONNECTION_CHECK_MS = 5000;
+const SAVE_TIMEOUT_MS = 5000;
+
 let ws_connected = false;
 let ws_path = "ws://" + window.location.hostname + "/ws";
-let socket = new WebSocket(ws_path);
+let socket = null;
+let reconnectTimer = null;
+let unansweredChecks = 0;
+let poweredOff = false;
+let configLoaded = false;       // The form contains the values of the scanner
+let pendingSave = null;         // Form values and timer while a save is running
 
-socket.onopen = function(e) {
+function connect() {
+  clearTimeout(reconnectTimer);
+  unansweredChecks = 0;
+  socket = new WebSocket(ws_path);
+  socket.onopen = socketOpen;
+  socket.onmessage = socketMessage;
+  socket.onclose = connectionLost;    // Also called after an error
+}
+
+function socketOpen() {
   console.log("Websocket connection established [open]");
   ws_connected = true;
   setLinkIcon("connected");
-};
+  showStatus("");
+  if (!configLoaded) {                // Do not overwrite entries after a reconnect
+    document.getElementById("cable-selected-code").options.length = 0;
+    document.getElementById("ir-selected-code").options.length = 0;
+    requestCableReleaseNames();
+    requestIrReleaseNames();
+    requestWiFiConfig();
+    requestScannerConfig();
+  }
+}
 
-socket.onmessage = function(event) {
+function connectionLost() {
+  console.log("[close] Connection lost");
+  // The old socket may need a long time to close, ignore its events
+  socket.onopen = socket.onmessage = socket.onclose = null;
+  socket.close();
+  ws_connected = false;
+  setLinkIcon("disconnected");
+  if (poweredOff) { return; }
+
+  if (pendingSave) {
+    finishSave("Connection lost while saving. Please check the settings and save again.", "error");
+  } else {
+    showStatus("No connection to the scanner, reconnecting...", "error");
+  }
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
+}
+
+// A restarted scanner does not close the connection. Therefore request
+// something regularly, every message resets the counter.
+function checkConnection() {
+  if (!ws_connected && socket.readyState !== WebSocket.CONNECTING) { return; }
+  if (unansweredChecks >= 2) {
+    connectionLost();
+    return;
+  }
+  unansweredChecks++;
+  if (ws_connected) { send("getCurrentSlide"); }
+}
+
+// Returns false if there is no connection
+function send(payload) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    showStatus("No connection to the scanner, nothing was sent.", "error");
+    return false;
+  }
+  socket.send(payload);
+  return true;
+}
+
+let statusTimer = null;
+
+function showStatus(text, type) {
+  let elem = document.getElementById("status");
+
+  clearTimeout(statusTimer);
+  elem.textContent = text;
+  elem.className = type || "";
+  if (type === "ok") {
+    statusTimer = setTimeout(showStatus, 6000, "");
+  }
+}
+
+function socketMessage(event) {
+  unansweredChecks = 0;
   console.log(`[message] Data received from server: ${event.data}`);
   let id = event.data.substr(0, event.data.indexOf(","));
   switch (id) {
@@ -33,6 +112,8 @@ socket.onmessage = function(event) {
     case "ScannerCfg":
       console.log("SOCKET Event: ScannerCfg");
       parseScannerConfig(event.data);
+      configLoaded = true;
+      checkSaved();
       break;
 
     case "getCableRelNames":
@@ -61,8 +142,9 @@ socket.onmessage = function(event) {
       parseNetworksFound(event.data);
       break;
 
-    case "Error":
+    case "ERROR":
       console.log("SOCKET Event: Error");
+      if (pendingSave) { pendingSave.failed = true; }
       break;
 
     case "OK":
@@ -73,25 +155,7 @@ socket.onmessage = function(event) {
       console.log("SOCKET Event: DEFAULT (error)!");
       break;
   }
-};
-
-socket.onclose = function(event) {
-  if (event.wasClean) {
-    console.log(`[close] Connection closed cleanly, code=${event.code} reason=${event.reason}`);
-  } else {
-    // e.g. server process killed or network down
-    // event.code is usually 1006 in this case
-    console.log('[close] Connection died');
-  }
-  ws_connected = false;
-  setLinkIcon("disconnected");
-};
-
-socket.onerror = function(error) {
-  alert(`ERROR: Lost Connection to Scanner ${error.message}`);
-  ws_connected = false;
-  setLinkIcon("disconnected");
-};
+}
 
 
 function setLinkIcon(state) {
@@ -126,48 +190,91 @@ function updateSlidesCounter() {
 
 
 function btnPressed(payload) {
-  if (ws_connected && (payload !== "")) {
+  if (payload !== "") {
     console.log(`send socket Data payload = ${payload}`);
-    socket.send(payload);
+    send(payload);
   }
 }
 
 function btnReset() {
-  if (ws_connected) {
-    socket.send("setCurrentSlide,0");
-  }
+  send("setCurrentSlide,0");
 }
 
 function btnFindNetworks() {
-  socket.send("findNetworks");
+  if (!send("findNetworks")) { return; }
   let elem = document.getElementById("sta-network");     // Delete all current entries
   while (elem.options.length > 0) {
     elem.remove(0);
   }
 }
 
+// Current values of all settings in the form
+function formValues() {
+  let ids = ["ap-ssid", "ap-pwd", "ap-enable", "sta-ssid", "sta-pwd", "sta-enable",
+             "delay-slide-change", "time-slide-change-pulse", "delay-slide-scan", "slides-to-scan",
+             "cable-selected-code", "ir-selected-code"];
+
+  return ids.map(function(id) {
+    let elem = document.getElementById(id);
+    if (elem.type === "checkbox") { return elem.checked; }
+    if (elem.type === "number") { return Number(elem.value); }
+    return elem.value;
+  }).join("\n");
+}
+
 function btnSaveConfig() {
+  if (!ws_connected || !configLoaded) {
+    showStatus("No connection to the scanner, the settings were NOT saved.", "error");
+    return;
+  }
+  if (pendingSave) { return; }
+
+  showStatus("Saving...");
+  pendingSave = {
+    values: formValues(),
+    failed: false,
+    timer: setTimeout(finishSave, SAVE_TIMEOUT_MS, "No answer from the scanner. Please check the settings and save again.", "error")
+  };
   sendWiFiConfig();
   sendScannerConfig();
   sendSaveConfig();
   requestWiFiConfig();        // Re-read saved config
-  requestScannerConfig();
+  requestScannerConfig();     // The answer calls checkSaved()
+}
+
+// Compares the settings read back from the scanner with the entered ones
+function checkSaved() {
+  if (!pendingSave) { return; }
+
+  if (pendingSave.failed) {
+    finishSave("The scanner could not save the settings.", "error");
+  } else if (pendingSave.values !== formValues()) {
+    finishSave("Saved, but the scanner did not accept all values. Please check the settings.", "error");
+  } else {
+    finishSave("Saved. WiFi changes are active after a reboot.", "ok");
+  }
+}
+
+function finishSave(text, type) {
+  clearTimeout(pendingSave.timer);
+  pendingSave = null;
+  showStatus(text, type);
 }
 
 function btnRestartSystem() {
-  socket.send("restartSystem");
+  send("restartSystem");
 }
 
 function btnPowerOff() {
-  socket.send("powerOff");
-  socket.close();
-  setLinkIcon("disconnected");
+  if (!send("powerOff")) { return; }
+  poweredOff = true;
+  connectionLost();           // Do not wait, the scanner may not answer anymore
   setPowerButton("off");
 }
 
 
 function btnDeleteConfig() {
-  socket.send("deleteConfig");
+  send("deleteConfig");
 }
 
 
@@ -221,7 +328,7 @@ function staNetworkChanged() {
 // ---------------------
 function requestWiFiConfig() {
   // Send socket get command
-  socket.send("getWiFiCfg");
+  send("getWiFiCfg");
 }
 
 function parseWiFiConfig(payload) {
@@ -245,7 +352,7 @@ function sendWiFiConfig() {
   csv += ",";
   document.getElementById("sta-enable").checked === false ? csv += "0" : csv += "1";
   console.log(`send csv = ${csv}`);
-  socket.send("setWiFiCfg" + "," + csv);
+  send("setWiFiCfg" + "," + csv);
 }
 
 
@@ -253,7 +360,7 @@ function sendWiFiConfig() {
 // ---- Scanner CONFIG ----
 // ------------------------
 function requestScannerConfig() {
-  socket.send("getScanCfg");
+  send("getScanCfg");
 }
 
 function parseScannerConfig(payload) {
@@ -307,13 +414,13 @@ function sendScannerConfig() {
     csv += element.selectedIndex.toString();
   }
   console.log(`send csv = ${csv}`);
-  socket.send("setScanCfg" + "," + csv);
+  send("setScanCfg" + "," + csv);
 
 }
 
 
 function requestCableReleaseNames() {
-  socket.send("getCableRelNames");
+  send("getCableRelNames");
 }
 
 
@@ -341,7 +448,7 @@ function parseCableReleaseNames(payload) {
 
 
 function requestIrReleaseNames() {
-  socket.send("getIrRelNames");
+  send("getIrRelNames");
 }
 
 
@@ -367,7 +474,7 @@ function parseIrReleaseNames(payload) {
 
 
 function sendSaveConfig() {
-  socket.send("saveConfig");
+  send("saveConfig");
 }
 
 
