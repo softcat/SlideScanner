@@ -110,6 +110,17 @@ void WiFiManager::scan_networks()
   scan_active = true;
 }
 
+// True if a stronger access point with the same SSID is already in the list
+// (repeater, mesh). The scan results are sorted by signal strength.
+static bool is_duplicate(int16_t n) {
+  for (int16_t i = 0; i < n; i++) {
+    if (WiFi.SSID(i) == WiFi.SSID(n)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void WiFiManager::loop() {
   if (scan_active) {
     int16_t nets = WiFi.scanComplete();
@@ -118,17 +129,33 @@ void WiFiManager::loop() {
       ap_entry = (char *) calloc(64, 1);
       buf = (char *) calloc(WEBMANAGER_WS_BUFFER_SIZE, 1);
       scan_active = false;
-      if (nets > WIFI_MANAGER_SCAN_MAX_AP) {
-        nets = WIFI_MANAGER_SCAN_MAX_AP;
+
+      // Count the different SSIDs, stop if the list is full
+      uint8_t count = 0;
+      for (int16_t n = 0; n < nets; n++) {
+        if (is_duplicate(n)) {
+          continue;
+        }
+        if (count == WIFI_MANAGER_SCAN_MAX_AP) {
+          nets = n;
+          break;
+        }
+        count++;
       }
 
-      sprintf((char *) buf, "NetworksFound,%u", nets);
-      for (uint8_t n = 0; n < nets; n++) {
+      sprintf((char *) buf, "NetworksFound,%u", count);
+      for (int16_t n = 0; n < nets; n++) {
+        if (is_duplicate(n)) {
+          continue;
+        }
         Serial.printf("AP ssid:%s  |  rssi:%d\n\r", WiFi.SSID(n).c_str(), WiFi.RSSI(n));
         sprintf(ap_entry, ",%s,%d", WiFi.SSID(n).c_str(), WiFi.RSSI(n));
         strcat((char *) buf, ap_entry);   
       }
       webmanager.ws_async_send(buf);
+      free(ap_entry);
+      free(buf);
+      WiFi.scanDelete();
     }
   }
 }
