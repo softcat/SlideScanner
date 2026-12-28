@@ -23,6 +23,7 @@ let configLoaded = false;       // The form contains the values of the scanner
 let loadedValues = {};          // Form values as stored in the scanner
 let pendingSlides = false;      // Waiting for the answer to setSlides
 let networkTimer = null;
+let passwordState = { ap: "0", sta: "0" };    // 0 = none, 1 = set, 2 = default
 let pendingSave = null;         // Form values and timer while a save is running
 
 function connect() {
@@ -155,7 +156,10 @@ function socketMessage(event) {
 
     case "ERROR":
       console.log("SOCKET Event: Error");
-      if (pendingSave) { pendingSave.failed = true; }
+      if (pendingSave) {
+        if (readCSV(event.data)[1] === "WiFi") { pendingSave.wifiFailed = true; }
+        else { pendingSave.failed = true; }
+      }
       if (pendingSlides) {
         pendingSlides = false;
         showStatus("The scanner could not save the number of slides.", "error");
@@ -234,7 +238,7 @@ function setNetworkHint(text) {
 
 // Current values of all settings in the form
 function formValues() {
-  let ids = ["ap-ssid", "ap-pwd", "ap-enable", "sta-ssid", "sta-pwd", "sta-enable",
+  let ids = ["ap-ssid", "ap-pwd", "ap-open", "ap-enable", "sta-ssid", "sta-pwd", "sta-open", "sta-enable",
              "delay-slide-change", "time-slide-change-pulse", "delay-slide-scan", "slides-to-scan",
              "cable-selected-code", "ir-selected-code"];
   let values = {};
@@ -281,8 +285,21 @@ function checkForm() {
   if (values["ap-pwd"].length > 0 && values["ap-pwd"].length < 8) {
     return "The access point password needs at least 8 characters.";
   }
+  if (passwordState.ap === "0" && !values["ap-open"] && values["ap-pwd"] === "") {
+    return "Please enter a password for the access point.";
+  }
+  if (passwordState.ap !== "0" && passwordField("ap") !== "" && document.getElementById("ap-current").value === "") {
+    return "Please enter the current access point password to change it.";
+  }
   if (values["sta-enable"] && values["sta-ssid"] === "") {
     return "Station mode needs a SSID.";
+  }
+  if (values["sta-pwd"].length > 0 && values["sta-pwd"].length < 8) {
+    return "The password of the network needs at least 8 characters.";
+  }
+  if (values["sta-enable"] && !values["sta-open"] && values["sta-pwd"] === "" &&
+      (passwordState.sta === "0" || values["sta-ssid"] !== loadedValues["sta-ssid"])) {
+    return "Please enter the password of the network.";
   }
   return "";
 }
@@ -302,8 +319,10 @@ function btnSaveConfig() {
 
   showStatus("Saving...");
   pendingSave = {
-    values: formValues(),
+    // Passwords are not sent back by the scanner
+    values: Object.assign(formValues(), { "ap-pwd": "", "sta-pwd": "" }),
     failed: false,
+    wifiFailed: false,
     timer: setTimeout(finishSave, SAVE_TIMEOUT_MS, "No answer from the scanner. Please check the settings and save again.", "error")
   };
   sendWiFiConfig();
@@ -319,6 +338,8 @@ function checkSaved() {
 
   if (pendingSave.failed) {
     finishSave("The scanner could not save the settings.", "error");
+  } else if (pendingSave.wifiFailed) {
+    finishSave("The WiFi settings were NOT changed. Is the current access point password correct?", "error");
   } else if (!sameValues(pendingSave.values, formValues())) {
     finishSave("Saved, but the scanner did not accept all values. Please check the settings.", "error");
   } else {
@@ -422,27 +443,58 @@ function requestWiFiConfig() {
 }
 
 function parseWiFiConfig(payload) {
-  let data = [];
+  let data = readCSV(payload);
 
-  data = readCSV(payload);
   document.getElementById("ap-ssid").value = data[1];
-  document.getElementById("ap-pwd").value = data[2];
   document.getElementById("sta-ssid").value = data[3];
-  document.getElementById("sta-pwd").value = data[4];
-  data[5] === "0" ? document.getElementById("ap-enable").checked = false : document.getElementById("ap-enable").checked = true;
-  data[6] === "0" ? document.getElementById("sta-enable").checked = false : document.getElementById("sta-enable").checked = true;
+  document.getElementById("ap-enable").checked = data[5] !== "0";
+  document.getElementById("sta-enable").checked = data[6] !== "0";
+  document.getElementById("ap-current").value = "";
+  document.getElementById("ap-default-hint").style.display = data[2] === "2" ? "" : "none";
+  showPasswordState("ap", data[2]);
+  showPasswordState("sta", data[4]);
+}
+
+// The scanner only sends if there is a password, not the password itself
+function showPasswordState(network, state) {
+  let elem = document.getElementById(network + "-pwd");
+
+  passwordState[network] = state;
+  elem.value = "";
+  elem.placeholder = (state === "1" || network === "ap" && state === "2") ? "Saved, leave empty to keep it" : "";
+  document.getElementById(network + "-open").checked = state === "0" && document.getElementById(network + "-ssid").value !== "";
+  openNetworkChanged(network);
+}
+
+function openNetworkChanged(network) {
+  let elem = document.getElementById(network + "-pwd");
+
+  elem.disabled = document.getElementById(network + "-open").checked;
+  if (elem.disabled) { elem.value = ""; }
+}
+
+// Empty = keep the password, "=" = no password, "=text" = new password
+function passwordField(network) {
+  let password = document.getElementById(network + "-pwd").value;
+
+  if (document.getElementById(network + "-open").checked) {
+    return passwordState[network] === "0" ? "" : "=";
+  }
+  return password === "" ? "" : "=" + password;
 }
 
 function sendWiFiConfig() {
-  let csv = escapeString(document.getElementById("ap-ssid").value) + ",";
-  csv += escapeString(document.getElementById("ap-pwd").value) + ",";
-  csv += escapeString(document.getElementById("sta-ssid").value) + ",";
-  csv += escapeString(document.getElementById("sta-pwd").value) + ",";
-  document.getElementById("ap-enable").checked === false ? csv += "0" : csv += "1";
-  csv += ",";
-  document.getElementById("sta-enable").checked === false ? csv += "0" : csv += "1";
-  console.log(`send csv = ${csv}`);
-  send("setWiFiCfg" + "," + csv);
+  let fields = [
+    document.getElementById("ap-ssid").value,
+    passwordField("ap"),
+    document.getElementById("sta-ssid").value,
+    passwordField("sta"),
+    document.getElementById("ap-enable").checked ? "1" : "0",
+    document.getElementById("sta-enable").checked ? "1" : "0",
+    document.getElementById("ap-current").value
+  ];
+
+  send("setWiFiCfg," + fields.map(escapeString).join(","));
 }
 
 

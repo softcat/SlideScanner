@@ -269,52 +269,81 @@ void Config::set_cable_release() {
   cable_release.set_seq((uint8_t *) &settings.release.cable_codes[code]->cable_seq[0]);
 }
 
+// The passwords are never sent, only their state:
+// 0 = no password, 1 = password is set, 2 = default password is set
+static uint8_t password_state(const String &password, const char *default_password) {
+  if (password.length() == 0) {
+    return 0;
+  }
+  return (password == default_password) ? 2 : 1;
+}
+
 void Config::get_csv_cfg_wifi(char *csv) {
-  sprintf(csv, "WiFiCfg,%s,%s,%s,%s,%d,%d", 
+  sprintf(csv, "WiFiCfg,%s,%u,%s,%u,%d,%d", 
           csv_encode(settings.wifi.ap_ssid).c_str(), 
-          csv_encode(settings.wifi.ap_password).c_str(),
+          password_state(settings.wifi.ap_password, CONFIG_SCANNER_AP_PASSWORD),
           csv_encode(settings.wifi.sta_ssid).c_str(), 
-          csv_encode(settings.wifi.sta_password).c_str(),
+          password_state(settings.wifi.sta_password, CONFIG_SCANNER_STA_PASSWORD),
           settings.wifi.ap,
           settings.wifi.sta);
 }
 
-void Config::set_csv_cfg_wifi(char *csv) {
-  char *fields[7];            // fields[0] = CMD not used here
+// Password fields: empty = keep the current password, "=" = no password,
+// "=text" = new password.
+// Returns false and changes nothing if the data is not accepted.
+bool Config::set_csv_cfg_wifi(char *csv) {
+  char *fields[8];            // fields[0] = CMD not used here
 
-  if (csv_split(csv, fields, 7) < 7) {
+  if (csv_split(csv, fields, 8) < 8) {
     Serial.println("setWiFiCfg: incomplete data ignored");
-    return;
+    return false;
   }
 
+  config_wifi_t wifi = settings.wifi;
   String ap_ssid = csv_decode(fields[1]);
   String ap_password = csv_decode(fields[2]);
+  String sta_ssid = csv_decode(fields[3]);
+  String sta_password = csv_decode(fields[4]);
 
   // The access point does not start without SSID or with a password of 1...7
-  // characters, keep the current value in this case
+  // characters
   if (ap_ssid.length() > 0) {
-    settings.wifi.ap_ssid = ap_ssid;
+    wifi.ap_ssid = ap_ssid;
   }
-  if ((ap_password.length() == 0) || (ap_password.length() >= 8)) {
-    settings.wifi.ap_password = ap_password;
+  if (ap_password.startsWith("=")) {
+    wifi.ap_password = ap_password.substring(1);
+    if ((wifi.ap_password.length() > 0) && (wifi.ap_password.length() < 8)) {
+      return false;
+    }
+    // This password also protects the firmware update, therefore the current one
+    // is needed to change it
+    if ((wifi.ap_password != settings.wifi.ap_password) && (settings.wifi.ap_password.length() > 0) &&
+        (csv_decode(fields[7]) != settings.wifi.ap_password)) {
+      Serial.println("setWiFiCfg: wrong access point password");
+      return false;
+    }
   }
-  settings.wifi.ap = (strcmp(fields[5], "1") == 0);
-  settings.wifi.sta = (strcmp(fields[6], "1") == 0);
+
+  wifi.ap = (strcmp(fields[5], "1") == 0);
+  wifi.sta = (strcmp(fields[6], "1") == 0);
 
   // Station mode needs a SSID, without one keep the current network. The
   // network can be cleared if station mode is disabled.
-  String sta_ssid = csv_decode(fields[3]);
-  if ((sta_ssid.length() > 0) || !settings.wifi.sta) {
-    settings.wifi.sta_ssid = sta_ssid;
-    settings.wifi.sta_password = csv_decode(fields[4]);
+  if ((sta_ssid.length() > 0) || !wifi.sta) {
+    if (sta_password.startsWith("=")) {
+      wifi.sta_password = sta_password.substring(1);
+    } else if (sta_ssid != wifi.sta_ssid) {
+      wifi.sta_password = "";     // Never use the password for another network
+    }
+    wifi.sta_ssid = sta_ssid;
   }
+  settings.wifi = wifi;
 
   Serial.printf("ap_ssid = %s\n\r", settings.wifi.ap_ssid.c_str());
-  Serial.printf("ap_password = %s\n\r", settings.wifi.ap_password.c_str());
   Serial.printf("sta_ssid = %s\n\r", settings.wifi.sta_ssid.c_str());
-  Serial.printf("sta_password = %s\n\r", settings.wifi.sta_password.c_str());
   Serial.printf("ap = %u\n\r", settings.wifi.ap);
   Serial.printf("sta = %u\n\r", settings.wifi.sta);
+  return true;
 }
 
 void Config::get_csv_cfg_scanner(char *csv) {

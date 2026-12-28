@@ -114,7 +114,7 @@ class Config {
     void set_cable_release();
 
     void get_csv_cfg_wifi(char *csv);
-    void set_csv_cfg_wifi(char *csv);
+    bool set_csv_cfg_wifi(char *csv);
 
     void get_csv_cfg_scanner(char *csv);
     void set_csv_cfg_scanner(char *csv);

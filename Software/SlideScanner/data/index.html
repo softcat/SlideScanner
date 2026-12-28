@@ -107,8 +107,17 @@
             </label>
             <label for="ap-pwd">
               Password
-              <input type="text" id="ap-pwd" name="ap-pwd" maxlength="63">
+              <input type="text" id="ap-pwd" name="ap-pwd" maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false">
             </label>
+            <label for="ap-open">
+              <input type="checkbox" id="ap-open" name="ap-open" onchange="openNetworkChanged('ap')">
+              No password (open network, no firmware update over WiFi)
+            </label>
+            <label for="ap-current">
+              Current password (only needed to change the password)
+              <input type="password" id="ap-current" name="ap-current" maxlength="63" autocomplete="off">
+            </label>
+            <p id="ap-default-hint" style="display:none">The default password is still in use. Please change it, it also protects the firmware update.</p>
             <label for="ap-enable">
               <input type="checkbox" id="ap-enable" name="ap-enable" onchange="wifiModeChanged(this)">
               Enable WiFi Access Point
@@ -129,7 +138,11 @@
             </label>
               <label for="sta-pwd">
               Password
-              <input type="text" id="sta-pwd" name="sta-pwd" maxlength="64">
+              <input type="text" id="sta-pwd" name="sta-pwd" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
+            </label>
+            <label for="sta-open">
+              <input type="checkbox" id="sta-open" name="sta-open" onchange="openNetworkChanged('sta')">
+              No password (open network)
             </label>
             <label for="sta-enable">
               <input type="checkbox" id="sta-enable" name="sta-enable" onchange="wifiModeChanged(this)">
@@ -169,6 +182,7 @@
 
           <details>
             <summary>Update</summary>
+            <p>Login with user name <b>filmolino</b> and the access point password.</p>
             <a href="/update" role="button">Update</a>
           </details> 
 
