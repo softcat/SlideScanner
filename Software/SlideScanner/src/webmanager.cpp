@@ -71,15 +71,10 @@ void Webmanager::onWsEvent(AsyncWebSocket * server, AsyncWebSocketClient * clien
   switch(type) {
     case WS_EVT_CONNECT:
       Serial.printf("WebSocket client #%u connected from %s\n", client->id(), client->remoteIP().toString().c_str());
-      ws_connected = true;
-      ws_client_id = client->id();
       break;
 
     case WS_EVT_DISCONNECT:
       Serial.printf("WebSocket client #%u disconnected\n", client->id());
-      if (client->id() == ws_client_id) {   // Ignore old connections after a reconnect
-        ws_connected = false;
-      }
       break;
 
     case WS_EVT_DATA:
@@ -94,14 +89,23 @@ void Webmanager::onWsEvent(AsyncWebSocket * server, AsyncWebSocketClient * clien
           Serial.printf("%s\n", (char*)data);
           if (strcmp((char*)data,"btnStartStop") == 0) {
             Serial.println("[WS] btnStartStop");
-            if (control.is_scanning()) {
-              send_control_event(CONTROL_EVT_STOP);
-              sprintf(buf, "AutoScan,0");               // Send scanning state
-            } else {
-              send_control_event(CONTROL_EVT_START);
-              sprintf(buf, "AutoScan,1");               // Send scanning state
-            }
+            // The new state is sent to all clients by the control task
+            send_control_event(control.is_scanning() ? CONTROL_EVT_STOP : CONTROL_EVT_START);
+            sprintf(buf, WEBMANAGER_WS_OK);               // Websocket Answer
           } 
+          else if (strcmp((char*)data,"getAutoScan") == 0) {
+            sprintf(buf, "AutoScan,%d", control.is_scanning());
+          }
+          else if (strncmp((char*)data,"setSlides,", 10) == 0) {
+            Serial.println("[WS] setSlides");
+            uint32_t slides = strtoul((char*)data + 10, NULL, 10);
+            if ((slides >= 1) && (slides <= 250) && settings.set_slides_to_scan(slides)) {
+              sprintf(buf, "SlidesSaved,%u", slides);
+              control.update_max_slides();
+            } else {
+              sprintf(buf, WEBMANAGER_WS_ERROR);
+            }
+          }
           else if (strcmp((char*)data,"btnLast") == 0) {
             Serial.println("[WS] btnLast");
             send_control_event(CONTROL_EVT_LAST);
@@ -211,11 +215,9 @@ void Webmanager::send_control_event(control_evt_t evt) {
 }
 
 bool Webmanager::isWSConnected() {
-  return ws_connected;
+  return ws.count() > 0;
 }
 
 void Webmanager::ws_async_send(char *payload) {
-  if (ws_connected) {
-    ws.text(ws_client_id, payload);
-  }
+  ws.textAll(payload);      // All open pages show the same state
 }

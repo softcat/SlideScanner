@@ -100,6 +100,7 @@ class Config {
     uint32_t get_delay_slide_change();
     uint32_t get_delay_slide_scan();
     uint8_t get_slides_to_scan();
+    bool set_slides_to_scan(uint8_t slides);
     uint32_t get_time_slide_change_pulse();
     bool get_cable_active();
     uint8_t get_cable_selected_code();

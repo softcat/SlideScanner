@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -28,7 +28,7 @@
       <nav>
         <ul>
           <div class="control-icon">
-            <a onclick="btnPowerOff()">
+            <a href="#" role="button" style="all:unset;cursor:pointer" onclick="event.preventDefault(); btnPowerOff()" title="Switch off" aria-label="Switch off">
               <svg id="power-button" class="filter-active" width="32" height="32" viewBox="0 0 16 16">
                 <path d="M7.5 1v7h1V1h-1z"/>
                 <path d="M3 8.812a4.999 4.999 0 0 1 2.578-4.375l-.485-.874A6 6 0 1 0 11 3.616l-.501.865A5 5 0 1 1 3 8.812z"/>
@@ -46,7 +46,7 @@
           <li><h4 id="header-title">Scan</h4></li>
         </ul>
         <ul>
-          <li><a id="menu-link" onclick="switchMenu(event)">Config</a></li>
+          <li><a id="menu-link" href="#" onclick="switchMenu(event)">Config</a></li>
         </ul>
       </nav>
     </header>
@@ -54,28 +54,28 @@
       <div id="control">
         <p id="slides-counter" onclick="clickSlides()">x/y</p>
         <div class="grid centerdiv">
-          <button id="btn-start-stop" onclick="btnPressed('btnStartStop')">
+          <button id="btn-start-stop" onclick="btnPressed('btnStartStop')" title="Start or stop automatic scan" aria-label="Start or stop automatic scan">
             <svg width="16" height="16" fill="#fff" viewBox="0 0 16 16">
               <path d="M10.804 8 5 4.633v6.734L10.804 8zm.792-.696a.802.802 0 0 1 0 1.392l-6.363 3.692C4.713 12.69 4 12.345 4 11.692V4.308c0-.653.713-.998 1.233-.696l6.363 3.692z"/>
             </svg>
           </button>
-          <button onclick="btnPressed('btnLast')">
+          <button onclick="btnPressed('btnLast')" title="Previous slide" aria-label="Previous slide">
             <svg width="16" height="16" fill="#fff" viewBox="0 0 16 16">
               <path fill-rule="evenodd" d="M1 8a7 7 0 1 0 14 0A7 7 0 0 0 1 8zm15 0A8 8 0 1 1 0 8a8 8 0 0 1 16 0zm-4.5-.5a.5.5 0 0 1 0 1H5.707l2.147 2.146a.5.5 0 0 1-.708.708l-3-3a.5.5 0 0 1 0-.708l3-3a.5.5 0 1 1 .708.708L5.707 7.5H11.5z"/>
             </svg>
           </button>
-          <button onclick="btnPressed('btnNext')">
+          <button onclick="btnPressed('btnNext')" title="Next slide" aria-label="Next slide">
             <svg width="16" height="16" fill="#fff" viewBox="0 0 16 16">
               <path fill-rule="evenodd" d="M1 8a7 7 0 1 0 14 0A7 7 0 0 0 1 8zm15 0A8 8 0 1 1 0 8a8 8 0 0 1 16 0zM4.5 7.5a.5.5 0 0 0 0 1h5.793l-2.147 2.146a.5.5 0 0 0 .708.708l3-3a.5.5 0 0 0 0-.708l-3-3a.5.5 0 1 0-.708.708L10.293 7.5H4.5z"/>
             </svg>
           </button>
-          <button onclick="btnPressed('btnScan')">
+          <button onclick="btnPressed('btnScan')" title="Take picture" aria-label="Take picture">
             <svg width="16" height="16" fill="#fff" viewBox="0 0 16 16">
               <path d="M15 12a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h1.172a3 3 0 0 0 2.12-.879l.83-.828A1 1 0 0 1 6.827 3h2.344a1 1 0 0 1 .707.293l.828.828A3 3 0 0 0 12.828 5H14a1 1 0 0 1 1 1v6zM2 4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-1.172a2 2 0 0 1-1.414-.586l-.828-.828A2 2 0 0 0 9.172 2H6.828a2 2 0 0 0-1.414.586l-.828.828A2 2 0 0 1 3.172 4H2z"/>
               <path d="M8 11a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5zm0 1a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 6.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0z"/>
             </svg>
           </button>
-          <button onclick="btnReset()">
+          <button onclick="btnReset()" title="Reset slide counter" aria-label="Reset slide counter">
             <svg width="16" height="16" fill="#fff" viewBox="0 0 16 16">
               <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z"/>
               <path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708z"/>
@@ -86,8 +86,8 @@
         <dialog id="dialog-slides">
           <article>
             <h3>Slides to scan</h3>
-            <p>Slides to scan [1…100]</p>
-            <input id="max-slides" type="number">
+            <p>Slides to scan [1…250]</p>
+            <input id="max-slides" type="number" min="1" max="250">
             <footer>
               <div class="grid">
                 <button class="secondary" onclick="btnSlidesCancel(event)">Cancel</button>
@@ -120,7 +120,7 @@
             <div class="grid">
               <button onclick="btnFindNetworks()">Find Networks</button>
               <select id="sta-network" name="sta-network" onchange="staNetworkChanged()">
-                <option value selected>None</option>
+                <option value="" selected>Press Find Networks</option>
               </select>
             </div>
             <label for="sta-ssid">

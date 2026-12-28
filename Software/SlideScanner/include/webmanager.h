@@ -18,9 +18,6 @@ class Webmanager {
     void onWsEvent(AsyncWebSocket * server, AsyncWebSocketClient * client, AwsEventType type, void * arg, uint8_t *data, size_t len);
     void notFound(AsyncWebServerRequest *request);
     void send_control_event(control_evt_t evt);
-
-    bool ws_connected = false;
-    uint32_t ws_client_id = 0;
 };
 
 #endif
