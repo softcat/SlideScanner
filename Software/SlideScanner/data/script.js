@@ -212,7 +212,7 @@ function btnSlidesSave() {
 
 function staNetworkChanged() {
   let elem = document.getElementById("sta-network");
-  document.getElementById("sta-ssid").value = elem.options[elem.selectedIndex].innerHTML;
+  document.getElementById("sta-ssid").value = elem.options[elem.selectedIndex].textContent;
 }
 
 
@@ -406,7 +406,7 @@ function parseNetworksFound(payload) {
   option.value = n;
   if (data[1]) {
     for (let n = 0; n < data[1]; n++) {
-      option.innerHTML = data[2 + n * 2];
+      option.textContent = data[2 + n * 2];
       option.value = n;
       elem.add(option.cloneNode(true));
     }
@@ -417,46 +417,14 @@ function parseNetworksFound(payload) {
 }
 
 
+// Encodes "," and "%" as %2C and %25, so that text can be used as a CSV field
 function escapeString(string) {
-  let data = "";
-
-  for (let n = 0; n < string.length; n++) {
-    char = string.charAt(n);
-    data += char;
-    if (char === ",") { data+= ","; }
-  }
-  return data;
+  return string.replace(/[%,]/g, (char) => encodeURIComponent(char));
 }
 
 
 function readCSV(csv) {
-  let string = "";
-  let end = false;
-  let data = [];
-
-  for (let pos = 0; pos < csv.length; pos++) {
-    let char = csv.charAt(pos);
-
-    if (char !== ",") {
-      string += char;
-    }
-    else if (csv.charAt(pos + 1) === ",") {
-      while (csv.charAt(pos + 1) === ",") {
-        string += char;
-        pos++;
-      }
-    }
-    else {
-      end = true;
-    }
-    
-    if (end || pos === (csv.length - 1)) {
-      data.push(string);
-      string = "";
-      end = false;      
-    }
-  }
-  return data;
+  return csv.split(",").map((field) => decodeURIComponent(field));
 }
 
 
