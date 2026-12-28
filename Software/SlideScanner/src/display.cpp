@@ -87,11 +87,38 @@ void Display::update_main_scan(uint8_t current_slide, uint8_t slides_to_scan) {
   sprMain.setTextDatum(MC_DATUM);  
   sprMain.setFreeFont(&FreeMono24pt7b);
   sprMain.drawString(str, 160, 80);
-  if (default_password_active()) {
-    sprMain.setTextColor(YELLOW);
-    sprMain.drawString("Default WiFi password! Please change it.", 160, 145, 2);
+
+  // How to reach the scanner
+  config_wifi_t wifi = settings.get_wifi();
+  String url = "http://" + wifimanager.getOwnIP();
+  last_current_slide = current_slide;
+  if (wifimanager.getMode() == WIFIMANAGER_MODE_AP) {
+    if (default_password_active()) {
+      sprMain.setTextColor(YELLOW);
+      sprMain.drawString("Setup: join WiFi " + wifi.ap_ssid + ", password " + wifi.ap_password, 160, 125, 2);
+      sprMain.drawString("and open " + url, 160, 145, 2);
+    } else {
+      sprMain.drawString("WiFi " + wifi.ap_ssid, 160, 125, 2);
+      sprMain.drawString(url, 160, 145, 2);
+    }
+  } else if (wifimanager.getMode() == WIFIMANAGER_MODE_STA) {
+    if (default_password_active()) {
+      sprMain.setTextColor(YELLOW);
+      sprMain.drawString("Default WiFi password! Please change it.", 160, 125, 2);
+    }
+    sprMain.drawString(url, 160, 145, 2);
   }
   sprMain.pushSprite(0, 40);
+}
+
+// Shows the address again if the scanner has connected to another network
+void Display::update_address() {
+  String ip = wifimanager.getOwnIP();
+
+  if ((ip != shown_ip) && (menu == DISPLAY_MENU_SCAN)) {
+    shown_ip = ip;
+    update_main_scan(last_current_slide, settings.get_slides_to_scan());
+  }
 }
 
 void Display::update_footer_scan(display_header_active_t active) {

@@ -24,6 +24,9 @@ let loadedValues = {};          // Form values as stored in the scanner
 let pendingSlides = false;      // Waiting for the answer to setSlides
 let networkTimer = null;
 let passwordState = { ap: "0", sta: "0" };    // 0 = none, 1 = set, 2 = default
+let setupSkipped = false;       // Do not open the setup page again
+let setupDone = false;          // Setup is saved, the scanner restarts
+let wifiSaved = false;          // The new WiFi settings are used after a restart
 let pendingSave = null;         // Form values and timer while a save is running
 
 function connect() {
@@ -64,7 +67,7 @@ function connectionLost() {
 
   if (pendingSave) {
     finishSave("Connection lost while saving. Please check the settings and save again.", "error");
-  } else {
+  } else if (!setupDone) {      // The device has to change the network after the setup
     showStatus("No connection to the scanner, reconnecting...", "error");
   }
   clearTimeout(reconnectTimer);
@@ -122,11 +125,14 @@ function socketMessage(event) {
 
     case "ScannerCfg":
       console.log("SOCKET Event: ScannerCfg");
+      let restart = pendingSave && pendingSave.restart;
       parseScannerConfig(event.data);
       storeLoadedValues(pendingSave && pendingSave.wifiFailed);
-      checkSaved();
+      let saved = checkSaved();
       configLoaded = true;
       updateSlidesCounter();
+      if (saved && restart) { finishSetup(); }
+      else { checkSetup(); }
       break;
 
     case "getCableRelNames":
@@ -235,6 +241,7 @@ function setNetworkHint(text) {
 
   elem.options.length = 0;
   elem.add(new Option(text, ""));
+  fillSetupNetworks(text, []);
 }
 
 // Current values of all settings in the form
@@ -344,9 +351,10 @@ function btnSaveConfig() {
   requestScannerConfig();     // The answer calls checkSaved()
 }
 
-// Compares the settings read back from the scanner with the entered ones
+// Compares the settings read back from the scanner with the entered ones, returns
+// true if they were saved
 function checkSaved() {
-  if (!pendingSave) { return; }
+  if (!pendingSave) { return false; }
 
   if (pendingSave.failed) {
     finishSave("The scanner could not save the settings.", "error");
@@ -355,8 +363,11 @@ function checkSaved() {
   } else if (!sameValues(pendingSave.values, formValues())) {
     finishSave("Saved, but the scanner did not accept all values. Please check the settings.", "error");
   } else {
+    wifiSaved = true;
     finishSave("Saved. WiFi changes are active after a reboot.", "ok");
+    return true;
   }
+  return false;
 }
 
 function finishSave(text, type) {
@@ -373,6 +384,7 @@ function btnRestartSystem() {
 // The scanner restarts without closing the connection
 function waitForRestart() {
   configLoaded = false;       // Load the settings again after the restart
+  wifiSaved = false;
   connectionLost();
   showStatus("The scanner restarts. If its WiFi settings have changed, connect to the new network.");
 }
@@ -442,6 +454,8 @@ function staNetworkChanged() {
 
   if (elem.value !== "") {    // First entry is only a hint
     document.getElementById("sta-ssid").value = elem.options[elem.selectedIndex].textContent;
+    document.getElementById("sta-enable").checked = true;
+    document.getElementById("ap-enable").checked = false;
   }
 }
 
@@ -471,13 +485,6 @@ function showDefaultPassword(active) {
   document.getElementById("default-password-warning").style.display = active ? "" : "none";
   document.getElementById("ap-default-hint").style.display = active ? "" : "none";
   document.getElementById("ap-current").placeholder = active ? "Default password: filmolino" : "";
-}
-
-// Opens the access point settings from the warning on the main page
-function showAccessPoint(event) {
-  switchMenu(event);
-  document.getElementById("ap-section").open = true;
-  document.getElementById("ap-pwd").focus();
 }
 
 // The scanner only sends if there is a password, not the password itself
@@ -645,6 +652,7 @@ function parseNetworksFound(payload) {
   for (let n = 0; n < count; n++) {
     elem.add(new Option(data[2 + n * 2], n));
   }
+  fillSetupNetworks(elem.options[0].text, Array.from(elem.options).slice(1).map((option) => option.text));
 }
 
 
@@ -660,25 +668,137 @@ function readCSV(csv) {
 
 
 function switchMenu(evt) {
-  let control = document.getElementById("control");
-  let config = document.getElementById("config");
-  let title = document.getElementById("header-title");
-  let menu = document.getElementById("menu-link");
- 
   evt.preventDefault();
-  if (control.style.display === "none") {
-    // Show Control Menu
-    control.style.display = "block";
-    config.style.display = "none";
-    title.innerHTML = "Scan";
-    menu.innerHTML = "Config";
-  }
-  else {
-    // Show Config Menu
-    control.style.display = "none";
-    config.style.display = "block";
-    title.innerHTML = "Config";
-    menu.innerHTML = "Scan";
+  if (document.getElementById("setup").style.display !== "none") {
+    setupSkipped = true;
+    showPage("control");
+  } else {
+    showPage(document.getElementById("control").style.display === "none" ? "control" : "config");
   }
 }
 
+function showPage(page) {
+  const titles = { control: "Scan", config: "Config", setup: "Setup" };
+  const links = { control: "Config", config: "Scan", setup: "Skip" };
+
+  for (let id in titles) {
+    document.getElementById(id).style.display = (id === page) ? "block" : "none";
+  }
+  document.getElementById("header-title").textContent = titles[page];
+  document.getElementById("menu-link").textContent = links[page];
+}
+
+
+// ---------------
+// ---- SETUP ----
+// ---------------
+// Called when the settings were loaded. A new or reset scanner still uses the
+// default password, then start with the setup.
+function checkSetup() {
+  let failed = !wifiSaved && window.location.hostname === "192.168.4.1" && loadedValues["sta-enable"];
+
+  document.getElementById("wifi-failed-ssid").textContent = loadedValues["sta-ssid"];
+  document.getElementById("wifi-failed-warning").style.display = (failed && passwordState.ap !== "2") ? "" : "none";
+
+  if (setupDone && !wifiSaved) {      // Connected again after the restart
+    setupDone = false;
+    showPage("control");
+  }
+  if (passwordState.ap === "2" && !setupSkipped && document.getElementById("control").style.display !== "none") {
+    openSetup();
+  }
+}
+
+function openSetup(event) {
+  if (event) { event.preventDefault(); }
+  document.getElementById("setup-form").style.display = "";
+  document.getElementById("setup-done").style.display = "none";
+  document.getElementById("setup-ap-pwd-row").style.display = (passwordState.ap === "2") ? "" : "none";
+  showPage("setup");
+  fillSetupNetworks("Select network...", []);
+  btnFindNetworks();
+}
+
+function fillSetupNetworks(hint, names) {
+  let elem = document.getElementById("setup-network");
+  let selected = elem.value;
+
+  elem.options.length = 0;
+  elem.add(new Option(hint, ""));
+  if (loadedValues["sta-enable"]) {
+    elem.add(new Option("Keep " + loadedValues["sta-ssid"], "keep"));
+  }
+  names.forEach((name) => elem.add(new Option(name, "ssid:" + name)));
+  elem.add(new Option("Other network...", "other"));
+  elem.add(new Option("None, only use the scanner's own WiFi", "none"));
+  elem.value = selected;
+  if (elem.selectedIndex < 0) { elem.value = ""; }
+  setupNetworkChanged();
+}
+
+function setupNetworkChanged() {
+  let network = document.getElementById("setup-network").value;
+
+  document.getElementById("setup-ssid-row").style.display = (network === "other") ? "" : "none";
+  document.getElementById("setup-pwd-row").style.display = (network === "other" || network.startsWith("ssid:")) ? "" : "none";
+}
+
+// Puts the entries into the form of the config page and saves it
+function saveSetup(event) {
+  let network = document.getElementById("setup-network").value;
+  let ssid = network === "other" ? document.getElementById("setup-ssid").value : network.substring(5);
+  let password = document.getElementById("setup-pwd").value;
+  let apPassword = document.getElementById("setup-ap-pwd").value;
+  let newNetwork = network === "other" || network.startsWith("ssid:");
+  let problem = "";
+
+  event.preventDefault();
+  if (pendingSave) { return; }
+
+  if (network === "") { problem = "Please select a WiFi."; }
+  else if (newNetwork && ssid === "") { problem = "Please enter the name of the WiFi."; }
+  else if (newNetwork && password !== "" && password.length < 8) { problem = "The password of the WiFi needs at least 8 characters."; }
+  else if (passwordState.ap === "2" && apPassword.length < 8) { problem = "The new scanner password needs at least 8 characters."; }
+  else if (passwordState.ap === "2" && apPassword === "filmolino") { problem = "Please choose another scanner password, this is the default one."; }
+  if (problem) {
+    showStatus(problem, "error");
+    return;
+  }
+  if (newNetwork && password === "" && !confirm("Is " + ssid + " an open WiFi without password?")) { return; }
+
+  if (newNetwork) {
+    document.getElementById("sta-ssid").value = ssid;
+    document.getElementById("sta-open").checked = password === "";
+    openNetworkChanged("sta");
+    document.getElementById("sta-pwd").value = password;
+  }
+  document.getElementById("sta-enable").checked = network !== "none";
+  document.getElementById("ap-enable").checked = network === "none";
+  if (passwordState.ap === "2") {
+    document.getElementById("ap-open").checked = false;
+    openNetworkChanged("ap");
+    document.getElementById("ap-pwd").value = apPassword;
+    document.getElementById("ap-current").value = "filmolino";
+  }
+  btnSaveConfig();
+  if (pendingSave) { pendingSave.restart = true; }
+}
+
+// The settings are saved, restart and explain how to reach the scanner
+function finishSetup() {
+  let station = document.getElementById("sta-enable").checked;
+
+  document.getElementById("setup-done-ssid").textContent = document.getElementById("sta-ssid").value;
+  document.querySelectorAll(".setup-done-ap").forEach((elem) => elem.textContent = document.getElementById("ap-ssid").value);
+  document.getElementById("setup-done-station").style.display = station ? "" : "none";
+  document.getElementById("setup-done-ap").style.display = station ? "none" : "";
+  document.getElementById("setup-pwd").value = "";
+  document.getElementById("setup-ap-pwd").value = "";
+  document.getElementById("setup-form").style.display = "none";
+  document.getElementById("setup-done").style.display = "";
+  setupDone = true;
+  if (send("restartSystem")) {
+    waitForRestart();
+    showStatus("");
+  }
+}
